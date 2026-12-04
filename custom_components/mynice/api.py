@@ -54,6 +54,22 @@ def _attr(xml: str, name: str) -> str | None:
     return m.group(1) if m else None
 
 
+def parse_session_id(xml: str) -> int:
+    """Session id of a CONNECT reply.
+
+    The device assigns it on ``<Authentication id="...">``. The ``id`` on the
+    ``<Response>`` element is only the echo of our own request id, so taking the
+    first ``id=`` in the frame yields a wrong session id and every signed request
+    afterwards is rejected with error 3 ("Sign or session error").
+    """
+    m = re.search(r'<Authentication\b[^>]*?\bid\s*=\s*"(\d+)"', xml or "")
+    if m is None:  # older firmware: fall back to the frame's first id
+        m = re.search(r'\bid\s*=\s*"(\d+)"', xml or "")
+    if m is None:
+        raise NiceApiError("CONNECT reply carries no session id")
+    return int(m.group(1))
+
+
 def _tag(xml: str, name: str) -> str | None:
     m = re.search(r"<" + name + r">([^<]*)</" + name + r">", xml or "")
     return m.group(1) if m else None
@@ -416,7 +432,7 @@ class NhkClient:
                 raise NiceApiError(f"NHK CONNECT timeout for {mac}")
             sc = _attr(resp, "sc")
             if sc is not None:
-                sess.derive(sc, cc, int(_attr(resp, "id")))
+                sess.derive(sc, cc, parse_session_id(resp))
                 self.sessions[mac] = sess
                 _LOGGER.debug("NHK session up for %s (id %s)", mac, sess.session_id)
                 return sess
